@@ -1,0 +1,413 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database - User Service
+  # Phase 2: Separate database per service for data isolation
+  postgres-users:
+    image: postgres:16-alpine
+    container_name: smartcourse-postgres-users
+    environment:
+      POSTGRES_DB: smartcourse_users
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_users_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartcourse-network
+
+  # PostgreSQL Database - Course Service
+  postgres-courses:
+    image: postgres:16-alpine
+    container_name: smartcourse-postgres-courses
+    environment:
+      POSTGRES_DB: smartcourse_courses
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_courses_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartcourse-network
+
+  # PostgreSQL Database - Enrollment Service
+  postgres-enrollment:
+    image: postgres:16-alpine
+    container_name: smartcourse-postgres-enrollment
+    environment:
+      POSTGRES_DB: smartcourse_enrollment
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_enrollment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartcourse-network
+
+  # PostgreSQL Database - Analytics Service
+  postgres-analytics:
+    image: postgres:16-alpine
+    container_name: smartcourse-postgres-analytics
+    environment:
+      POSTGRES_DB: smartcourse_analytics
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_analytics_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartcourse-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: smartcourse-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - smartcourse-network
+    restart: unless-stopped
+
+  # Temporal Server
+  temporal:
+    image: temporalio/auto-setup:1.24.2
+    container_name: smartcourse-temporal
+    ports:
+      - "7233:7233"
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=postgres
+      - POSTGRES_PWD=secret
+      - POSTGRES_SEEDS=postgres-users
+    depends_on:
+      postgres-users:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    restart: unless-stopped
+
+  # Temporal UI
+  temporal-ui:
+    image: temporalio/ui:2.26.2
+    container_name: smartcourse-temporal-ui
+    ports:
+      - "8088:8080"
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    depends_on:
+      - temporal
+    networks:
+      - smartcourse-network
+    restart: unless-stopped
+
+  # User Service
+  user-service:
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-user-service
+    ports:
+      - "8000:8000"
+    environment:
+      # Database - Phase 2: Separate database for users
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-users:5432/smartcourse_users
+
+      # JWT - CHANGE IN PRODUCTION!
+      JWT_SECRET_KEY: dev-secret-key-change-in-production-minimum-32-chars-long
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: 30
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-users:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./user-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+  # Course Management Service
+  course-service:
+    build:
+      context: ./course-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-course-service
+    ports:
+      - "8001:8001"
+    environment:
+      # Database - Phase 2: Separate database for courses
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-courses:5432/smartcourse_courses
+
+      # JWT - Must match User Service!
+      JWT_SECRET_KEY: dev-secret-key-change-in-production-minimum-32-chars-long
+      JWT_ALGORITHM: HS256
+
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+      CACHE_TTL: 3600
+
+      # Temporal
+      TEMPORAL_HOST: temporal:7233
+
+      # Kafka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_COURSE_PUBLISHED: course.published
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-courses:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./course-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+  # Zookeeper (required for Kafka)
+  # Assignment: Line 279 (Docker Compose setup - Kafka infrastructure)
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: smartcourse-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - smartcourse-network
+    restart: unless-stopped
+
+  # Kafka Broker
+  # Assignment: Line 157 (Kafka-based messaging)
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: smartcourse-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - smartcourse-network
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Enrollment Service
+  # Assignment: Lines 76-84 (Enrollment Service definition)
+  enrollment-service:
+    build:
+      context: ./enrollment-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-enrollment-service
+    ports:
+      - "8002:8002"
+    environment:
+      # Database - Phase 2: Separate database for enrollments
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-enrollment:5432/smartcourse_enrollment
+
+      # JWT - Must match User Service!
+      JWT_SECRET_KEY: dev-secret-key-change-in-production-minimum-32-chars-long
+      JWT_ALGORITHM: HS256
+
+      # Temporal
+      TEMPORAL_HOST: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      TEMPORAL_TASK_QUEUE: enrollment-processing
+
+      # Kafka (stub for Week 1-2)
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_ENROLLMENT_CREATED: enrollment.created
+      KAFKA_TOPIC_PROGRESS_UPDATED: progress.updated
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-enrollment:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./enrollment-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+  # Course Publishing Worker (Temporal)
+  # Week 2: Temporal workflow worker for course publishing
+  course-publishing-worker:
+    build:
+      context: ./course-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-course-worker
+    command: python -m app.workers.publishing_worker
+    environment:
+      # Database - Phase 2: Separate database for courses
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-courses:5432/smartcourse_courses
+
+      # Temporal
+      TEMPORAL_HOST: temporal:7233
+
+      # Kafka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_COURSE_PUBLISHED: course.published
+
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-courses:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./course-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+  # Enrollment Processing Worker (Temporal)
+  # Week 2: Temporal workflow worker for enrollment processing
+  enrollment-processing-worker:
+    build:
+      context: ./enrollment-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-enrollment-worker
+    command: python -m app.workers.enrollment_worker
+    environment:
+      # Database - Phase 2: Separate database for enrollments
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-enrollment:5432/smartcourse_enrollment
+
+      # Temporal
+      TEMPORAL_HOST: temporal:7233
+      TEMPORAL_NAMESPACE: default
+
+      # Kafka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_ENROLLMENT_CREATED: enrollment.created
+      KAFKA_TOPIC_PROGRESS_UPDATED: progress.updated
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-enrollment:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./enrollment-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+  # Analytics Service
+  # Assignment: Lines 85-103 (Analytics Service - event-driven metrics)
+  analytics-service:
+    build:
+      context: ./analytics-service
+      dockerfile: Dockerfile
+    container_name: smartcourse-analytics-service
+    ports:
+      - "8003:8003"
+    environment:
+      # Database - Phase 2: Separate database for analytics
+      DATABASE_URL: postgresql+asyncpg://postgres:secret@postgres-analytics:5432/smartcourse_analytics
+
+      # Kafka - Assignment: Line 288 (Analytics service consuming events)
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_GROUP_ID: analytics-service-group
+      KAFKA_TOPIC_ENROLLMENT_CREATED: enrollment.created
+      KAFKA_TOPIC_PROGRESS_UPDATED: progress.updated
+      KAFKA_TOPIC_COURSE_PUBLISHED: course.published
+      KAFKA_TOPIC_AI_INTERACTION: ai.interaction
+
+      # Application
+      DEBUG: "true"
+    depends_on:
+      postgres-analytics:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - smartcourse-network
+    volumes:
+      - ./analytics-service/app:/app/app  # Hot reload for development
+    restart: unless-stopped
+
+volumes:
+  # Phase 2: Separate volumes for each database
+  postgres_users_data:
+    driver: local
+  postgres_courses_data:
+    driver: local
+  postgres_enrollment_data:
+    driver: local
+  postgres_analytics_data:
+    driver: local
+  redis_data:
+    driver: local
+  kafka_data:
+    driver: local
+
+networks:
+  smartcourse-network:
+    driver: bridge

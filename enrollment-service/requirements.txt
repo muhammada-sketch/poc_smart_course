@@ -1,0 +1,27 @@
+# Enrollment Service Dependencies
+# Assignment reference: Lines 228-233 (Tech Stack)
+
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+
+# Database - PostgreSQL with async support
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+
+# Validation
+pydantic==2.10.3
+pydantic-settings==2.6.1
+email-validator==2.2.0
+
+# JWT Authentication (shared with User Service)
+python-jose[cryptography]==3.3.0
+
+# Temporal Workflow Engine (Line 217-220: Enrollment workflow)
+temporalio==1.8.0
+
+# Kafka for events (Lines 151-154: Event-driven architecture)
+kafka-python==2.0.2
+aiokafka==0.11.0
+
+# Utilities
+python-dotenv==1.0.1

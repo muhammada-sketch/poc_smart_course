@@ -1,0 +1,31 @@
+# FastAPI and ASGI server
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+
+# Database - PostgreSQL with async support
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+
+# Pydantic for validation and settings
+pydantic==2.10.3
+pydantic-settings==2.6.1
+email-validator==2.2.0
+
+# Authentication - JWT (shared with User Service)
+python-jose[cryptography]==3.3.0
+
+# Redis for caching
+redis==5.2.1
+hiredis==3.1.0
+
+# Temporal workflow client
+temporalio==1.8.0
+
+# Kafka for event publishing
+aiokafka==0.11.0
+
+# Environment variables
+python-dotenv==1.0.1
+
+# Database migrations (optional for MVP, ready for Week 2+)
+alembic==1.14.0
