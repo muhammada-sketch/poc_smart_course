@@ -1,0 +1,1 @@
+"""Course Management Service Application"""

@@ -1,0 +1,307 @@
+SmartCourse — Backend Systems Engineering
+Assignment (Microservices + Workflows + GenAI)
+Overview
+Build a working backend for SmartCourse, an intelligent course delivery platform. The system
+must support course creation and publishing, student enrollment and progress tracking, reliable
+background processing, event-driven analytics/notifications, an AI learning assistant, and
+production-style observability.
+Business Goals & Vision
+SmartCourse must provide:
+● A robust course management system
+○ Instructors create courses, define modules, upload learning materials, and
+publish updates.
+○ Students browse courses, enroll, track their learning progress, and interact with
+content.
+● A scalable and reliable operations backbone
+○ Publishing a course triggers multiple internal processes such as indexing, content
+extraction, and preparation for intelligent search.
+○ Enrollment triggers progress initialization, analytics updates, and notifications.
+● Consistent and accurate learner data
+○ The state of enrollments, progress, completions, and certificates must be reliable,
+durable, and easy to query.
+● Intelligent learning experiences
+○ Students must be able to ask questions about course material and receive
+context-aware answers.
+○ Instructors must be able to auto-generate summaries, quizzes, and explanations
+to enhance teaching materials.
+● Smooth real-time interactions
+○ Responses to students’ questions may involve long-running reasoning or content
+generation.
+○ Responses should not block the system or create delays for other users.
+● A foundation that supports long-term scalability
+○ As the platform grows, SmartCourse must handle tens of thousands of learners
+concurrently, along with spikes during course launches or corporate training
+schedules.
+○ Background workflows should run reliably even under heavy load.
+Outcome: At the end of 4 weeks, there is a runnable, containerized backend with clear
+documentation and weekly working deliverables.
+By completing this assignment, the candidate must demonstrate
+hands-on understanding of:
+● Microservices architecture: bounded contexts, service ownership, APIs, and data
+isolation
+● Communication patterns: sync vs async, request/response vs events, HTTP/gRPC
+(optional), backpressure
+● Workflow orchestration: Temporal workflows, Saga patterns, retries, idempotency,
+compensation
+● Event-driven and streaming architectures
+● Caching: Redis strategies (cache-aside, write-through, invalidation, TTL policies)
+● Data persistence and analytics modeling
+● Observability: OpenTelemetry tracing, logs, metrics; Jaeger + Prometheus + Grafana
+dashboards
+● Performance/reliability: rate limiting, timeouts, circuit breakers, load tests, SLO thinking
+● Modern GenAI system design (RAG, non-RAG, agentic flows)
+● Containerization and local system setup
+● Clear technical documentation and architectural reasoning
+Microservices & Domain Design
+Candidate must design at least 5 microservices (expandable if justified):
+User Service – authentication, roles, profile management
+Responsibilities:
+● User registration
+● Role management (student / instructor / admin)
+● Authentication & authorization (mocked or simplified is acceptable)
+● Exposes user metadata to other services
+Owns:
+● User profiles
+● Role mappings
+Course Management Service – course creation, modules, publishing workflows
+Responsibilities:
+● Course creation and updates
+● Module & lesson management
+● Content storage (Markdown)
+● Course publishing workflow initiation
+Owns:
+● Course metadata
+● Course content
+● Publishing state
+Enrollment Service – enrollment lifecycle, prerequisites, progress tracking
+Responsibilities:
+● Student enrollment into courses
+● Enrollment validation (duplicates, limits, prerequisites)
+● Progress tracking initialization
+● Completion tracking
+Owns:
+● Enrollment records
+● Progress state
+Analytics Service – metrics, dashboards, reporting pipelines
+Responsibilities:
+● Consume events from other services. Enrollment and progress changes must
+emit domain events
+● Enrollment and progress changes must emit domain events
+● Analytics service must consume events and maintain metrics:
+○ total students/instructors
+○ total published courses
+○ enrollments over time
+○ completion rate
+○ popular courses
+○ AI usage counts
+●
+● Maintain analytics-ready data models
+● Support dashboards and metrics queries
+Owns:
+● Analytical data stores
+● Aggregated views
+● Materialized views (where applicable)
+GenAI Service – contextual Q&A, content enhancement (summaries, quizzes)
+Responsibilities:
+● RAG-based contextual Q&A
+● Non-RAG generation (summaries, quizzes)
+● Agentic workflows (optional but encouraged)
+● Streaming responses
+Owns:
+● Vector storage
+● Prompt orchestration logic
+● Retrieval pipelines
+Optional additions:
+● Notification Service – email/SMS/push events decoupled from enrollment workflows
+● Search Service – indexing, semantic search, vector DB integration
+Each service must have clear bounded contexts and domain-driven design (DDD)
+justification.
+Core Functional Requirements
+A) Course Management
+● Instructors can:
+○ Create a course (title, description, tags, difficulty, category)
+○ Create modules/lessons
+○ Add lesson content in Markdown
+○ Upload/attach assets (PDF/video metadata is enough; actual file storage can be
+mocked)
+○ Publish course (triggers workflow)
+B) Enrollment + Progress
+● Students can:
+○ Browse/search courses (basic search is enough for MVP)
+○ Enroll into a course (idempotent)
+○ Track progress: mark lesson complete, view completion %
+● Rules:
+○ Prevent duplicate enrollments
+○ Maintain enrollment history and timestamps
+○ Support enrollment limits/prerequisites (basic version OK)
+C) Intelligent Learning Assistant
+A. Student Q&A (RAG)
+● Retrieve relevant course sections
+● Generate contextual answers
+● Handle ambiguous questions gracefully
+● Stream responses to client (SSE or websockets)
+B. Instructor Assistance
+● Generate summaries, quizzes, objectives
+● Must support long-running responses (async job + polling OR streaming)
+Requirements:
+● Streaming responses
+● Clear separation of retrieval vs generation
+System-Level Architecture & Asynchronous Processing
+Event-Driven Architecture
+You must use events for (You can either use CDC or manual events):
+● Course published
+● Enrollment created
+● Progress updated
+● AI interactions
+Requirements:
+● Kafka-based messaging
+● Schema evolution awareness
+● Avoid duplicate processing
+● Support replayability
+Data & Persistence Requirements
+You must demonstrate:
+● Proper use of RDBMS (PostgreSQL)
+● Analytics-optimized storage (Timescale / Redshift-like modeling)
+● Materialized views
+● Caching strategies (Redis)
+● CDC awareness (Debezium – conceptual or optional implementation)
+Concurrency & Performance
+● Handle concurrent enrollments safely
+● Explain locking or optimistic concurrency
+● Use async processing where appropriate
+● Clearly document bottlenecks and mitigations
+Observability & Reliability Requirements
+You must integrate:
+● OpenTelemetry
+● Prometheus metrics
+● Grafana dashboards
+● Jaeger tracing
+At minimum, demonstrate:
+● Tracing across services, Structured logging with correlation IDs
+● Workflow visibility
+● Error diagnosis flow
+Monitoring & Dashboards:
+● Dashboards covering:
+○ System health
+○ Enrollment trends
+○ Publishing success rates
+○ Background task failures
+Workflows
+
+Course Content & Publishing Workflow
+
+When an instructor publishes a course:
+
+Content is validated
+Content is chunked and processed
+Embeddings are generated (if applicable)
+Indexes / vector stores are updated
+Course is marked as READY
+
+Requirements:
+● Use Temporal workflows (Saga pattern for distributed writes)
+● Partial failures must not corrupt state
+● Workflow must be resumable and observable
+● Caching: Implement a Write-Through cache strategy using Redis for course retrieval
+
+Enrollment Workflow
+
+When a student enrolls:
+
+Enrollment is recorded
+Progress is initialized
+Analytics events are emitted
+Notifications may be triggered
+
+Requirements:
+● High throughput
+● Idempotent operations
+● Backpressure handling
+● Event-driven design
+● Validate: Check course capacity and prerequisites ( call to Curriculum Service).
+
+Student Q&A (RAG + streaming) (Optional only if workflow make sense)
+
+● Fetch chunks -> generate answer -> stream to client
+● Must include citations to course content
+Tech Stack (Expected)
+Backend
+● Python, FastAPI
+● PostgreSQL
+● Redis
+● Kafka + Schema Registry
+● Temporal
+AI
+● LangGraph/LangChain
+● LLM Provider (OpenAI / Groq / Anthropic)
+● Vector DB (justify choice)
+Observability
+● OpenTelemetry
+● Prometheus
+● Grafana
+● Jaeger
+DevOps
+● Docker
+● Docker Compose
+Required Deliverables
+
+Source Code
+
+● Clean, readable, modular
+● Proper separation of concerns
+● Tests for critical paths
+
+Documentation (Mandatory)
+
+● System architecture diagram
+● Service boundary diagram
+● Sequence diagrams for:
+○ Course publishing
+○ Enrollment
+○ AI Q&A flow
+● Workflow diagrams (Temporal)
+Technical Design Document
+Must explain:
+● Why each service exists
+● Why sync vs async was chosen
+● Why specific data stores were used
+● Caching decisions
+● Failure handling strategy
+● Scaling strategy
+Weekly Deliverables (4 Weeks)
+Week 1 – Architecture & Service Foundations
+● System architecture and service boundary diagrams
+● Bounded context definitions for all core microservices
+● API contracts for core flows (course, enrollment)
+● Database schemas for Course and Enrollment services
+● Service skeletons with FastAPI, User (CRUD, auth/roles), Course Management (CRUD),
+Enrollment (basic)
+● Docker Compose setup (Postgres, Redis, Kafka, Temporal)
+● Technical Design Doc (v1): service responsibilities, sync vs async decisions
+Week 2 – Core Workflows & Eventing
+● Course creation and publishing flow implemented
+● Enrollment and progress initialization flow (idempotent)
+● Temporal workflows for:
+○ Course publishing
+○ Enrollment processing
+● Kafka events for course, enrollment, and progress
+● Analytics service consuming events
+● Redis caching for course reads
+● Sequence diagrams for publishing and enrollment workflows
+Week 3 – GenAI, Streaming & Reliability
+● GenAI service with:
+○ RAG-based student Q&A
+○ Instructor content generation (non-RAG)
+○ Streaming responses (SSE/WebSocket)
+● Vector DB integration and retrieval pipeline
+● Analytics aggregations/materialized views
+● Concurrency handling for enrollments
+● Workflow retries and idempotent event handling
+● Design doc updates: AI design, failure recovery, backpressure
+Week 4 – Observability, Performance & Finalization
+● OpenTelemetry tracing across services
+● Prometheus metrics, Grafana dashboards, Jaeger traces
+● Dashboards for system health, enrollments, workflows
+● Performance and scaling considerations documented
+● Final diagrams (architecture, workflows, sequences)
+● Runnable system via Docker Compose + README
